@@ -4,13 +4,13 @@ import FirebaseFirestore
 
 struct RankingView: View {
     let uid: String
-    @State private var friendsOnly = false
+    @State private var scope = 0
     @State private var players: [Player] = []
     @State private var error = ""
     var body: some View {
         NavigationStack {
             List {
-                Picker("Classifica", selection: $friendsOnly) { Text("Globale").tag(false); Text("Amici").tag(true) }.pickerStyle(.segmented)
+                Picker("Classifica", selection: $scope) { Text("Globale").tag(0); Text("Italia").tag(1); Text("Amici").tag(2) }.pickerStyle(.segmented)
                 if !error.isEmpty { Text(error) }
                 ForEach(Array(players.enumerated()), id: \.element.id) { i, p in
                     HStack {
@@ -22,14 +22,15 @@ struct RankingView: View {
                 }
             }
             .navigationTitle("Classifica")
-            .task(id: friendsOnly) { await load() }
+            .task(id: scope) { await load() }
             .refreshable { await load() }
         }
     }
     func load() async {
         do {
             let users = Store.db.collection("users")
-            if friendsOnly {
+            try? await Store.user(uid).updateData(["country": Locale.current.region?.identifier ?? ""])
+            if scope == 2 {
                 let ids = Player(try await Store.user(uid).getDocument()).friends + [uid]
                 var all: [Player] = []
                 for s in stride(from: 0, to: ids.count, by: 30) {
@@ -37,6 +38,9 @@ struct RankingView: View {
                     all += try await users.whereField(FieldPath.documentID(), in: part).getDocuments().documents.map { Player($0) }
                 }
                 players = all.sorted { $0.score > $1.score }
+            } else if scope == 1 {
+                let italy = try await users.whereField("country", isEqualTo: "IT").limit(to: 500).getDocuments()
+                players = italy.documents.map { Player($0) }.sorted { $0.score > $1.score }
             } else {
                 players = try await users.order(by: "score", descending: true).limit(to: 50).getDocuments().documents.map { Player($0) }
             }
@@ -80,30 +84,3 @@ struct SocialView: View {
     }
 }
 
-struct ProfileView: View {
-    let uid: String
-    @State private var player: Player?
-    @State private var km = 0.0
-    var body: some View {
-        NavigationStack {
-            List {
-                if let p = player {
-                    LabeledContent("Nome", value: p.name)
-                    LabeledContent("Territorio", value: "\(Cell.area(p.score)) m²")
-                    LabeledContent("Codice amico", value: p.code).textSelection(.enabled)
-                    LabeledContent("Ultime 100 conquiste", value: String(format: "%.1f km", km))
-                } else {
-                    Button("Completa il profilo") { Task { try? await Store.createProfile(uid: uid, name: "Giocatore"); await load() } }
-                }
-                Button("Esci", role: .destructive) { try? Auth.auth().signOut() }
-            }
-            .navigationTitle("Profilo")
-            .task { await load() }
-        }
-    }
-    func load() async {
-        if let d = try? await Store.user(uid).getDocument(), d.exists { player = Player(d) }
-        let runs = try? await Store.user(uid).collection("runs").order(by: "date", descending: true).limit(to: 100).getDocuments()
-        km = (runs?.documents.reduce(0) { $0 + ($1["distance"] as? Double ?? 0) } ?? 0) / 1000
-    }
-}
