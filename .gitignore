@@ -1,0 +1,14 @@
+# Generati in build (GitHub Actions / build_ipa.sh), non committare
+Step.xcodeproj/
+Info.plist
+build/
+Payload/
+*.ipa
+.DS_Store
+
+
+
+
+
+
+
