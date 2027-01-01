@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function mine(id) { return signed() && request.auth.uid == id; }
+    match /users/{id} {
+      allow read: if signed();
+      allow create: if mine(id) && request.resource.data.score == 0;
+      // Gli altri giocatori possono solo diminuire il punteggio (territorio sottratto)
+      allow update: if mine(id) || (signed()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score'])
+        && request.resource.data.score < resource.data.score
+        && request.resource.data.score >= 0);
+      match /runs/{run} { allow read, create: if mine(id); }
+    }
+    match /cells/{cell} {
+      allow read: if signed();
+      allow create, update: if signed() && request.resource.data.owner == request.auth.uid;
+    }
+    match /events/{event} {
+      allow read: if signed();
+      allow create: if signed() && request.resource.data.uid == request.auth.uid;
+    }
+  }
+}
