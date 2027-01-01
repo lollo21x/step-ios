@@ -1,0 +1,72 @@
+name: Build IPA (AltStore)
+
+# Compila Step (app iOS nativa Swift) come IPA NON firmato su un runner
+# macOS di GitHub. AltStore lo firmerà con l'Apple ID di Lorenzo
+# al momento dell'installazione. Nessun segreto richiesto.
+# Firebase 13 richiede Xcode 26.2+: sul runner macos-15 l'Xcode di
+# default è più vecchio, quindi selezioniamo esplicitamente Xcode 26.3.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Seleziona Xcode 26.3 (richiesto da Firebase 13)
+        run: |
+          set -euo pipefail
+          ls /Applications | grep -i '^Xcode' || true
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+          swift --version
+
+      - name: Installa XcodeGen
+        run: brew install xcodegen
+
+      - name: Genera progetto Xcode
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          test -d Step.xcodeproj
+
+      - name: Compila app senza firma
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Step.xcodeproj \
+            -scheme Step \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Impacchetta IPA non firmato
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/Step.app"
+          test -d "$APP_PATH"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry Step-unsigned.ipa Payload)
+          ls -lh build/Step-unsigned.ipa
+          unzip -l build/Step-unsigned.ipa | head -30
+
+      - name: Carica IPA come artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Step-unsigned-ipa
+          path: build/Step-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
