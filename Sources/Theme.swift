@@ -1,25 +1,24 @@
 import SwiftUI
 
-// Identità "rilievo del terreno": verde notte, arancio, sabbia, angoli tagliati come lotti
+// Colori che seguono il tema chiaro o scuro del telefono
+private func adaptive(_ light: (CGFloat, CGFloat, CGFloat), _ dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+    Color(uiColor: UIColor { t in
+        let c = t.userInterfaceStyle == .dark ? dark : light
+        return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+    })
+}
 extension Color {
-    static let ink = Color(red: 0.07, green: 0.12, blue: 0.11)
-    static let sand = Color(red: 0.93, green: 0.86, blue: 0.72)
+    static let ink = Color(red: 0.07, green: 0.10, blue: 0.10) // testo sui riempimenti colorati
+    static let canvas = adaptive((0.96, 0.97, 0.96), (0.06, 0.09, 0.09))
+    static let surface = adaptive((1, 1, 1), (0.10, 0.14, 0.14))
+    static let sand = adaptive((0.52, 0.30, 0.12), (0.93, 0.86, 0.72))
 }
 extension Font {
     static func run(_ size: CGFloat) -> Font { .system(size: size, weight: .black).width(.expanded).italic() }
 }
-struct Plot: Shape {
-    var cut: CGFloat = 22
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.addLines([
-            CGPoint(x: r.minX + cut, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
-            CGPoint(x: r.maxX, y: r.maxY - cut), CGPoint(x: r.maxX - cut, y: r.maxY),
-            CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY + cut)
-        ])
-        p.closeSubpath()
-        return p
-    }
+struct Card: Shape {
+    var radius: CGFloat = 28
+    func path(in r: CGRect) -> Path { RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: r) }
 }
 // Curve di livello disegnate sullo sfondo
 struct Contours: View {
@@ -33,16 +32,16 @@ struct Contours: View {
                     let point = CGPoint(x: size.width * 0.85 + cos(a) * radius, y: size.height * 0.12 + sin(a) * radius)
                     if step == 0 { p.move(to: point) } else { p.addLine(to: point) }
                 }
-                g.stroke(p, with: .color(.sand.opacity(0.09)), lineWidth: 1)
+                g.stroke(p, with: .color(.step.opacity(0.16)), lineWidth: 1)
             }
         }
-        .background(Color.ink).ignoresSafeArea()
+        .background(Color.canvas).ignoresSafeArea()
     }
 }
 extension View {
     @ViewBuilder func glass() -> some View {
-        if #available(iOS 26, *) { glassEffect(.regular.tint(Color.ink.opacity(0.7)), in: Plot()) }
-        else { background(Color.ink.opacity(0.92), in: Plot()) }
+        if #available(iOS 26, *) { glassEffect(.regular.tint(Color.surface.opacity(0.65)), in: Card()) }
+        else { background(Color.surface.opacity(0.94), in: Card()) }
     }
     func stepScreen() -> some View { scrollContentBackground(.hidden).background(Contours()) }
 }
@@ -75,7 +74,7 @@ struct Hero: View {
             if let next = rank.next { Text("Ancora \(next - player.score) celle per salire di grado").font(.caption) }
         }
         .foregroundStyle(Color.ink).padding(22).frame(maxWidth: .infinity, alignment: .leading)
-        .background(color.gradient, in: Plot(cut: 34))
+        .background(color.gradient, in: Card(radius: 34))
     }
 }
 struct Podium: View {
@@ -92,7 +91,7 @@ struct Podium: View {
                     }
                     .frame(maxWidth: .infinity).frame(height: [130, 100, 80][i])
                     .foregroundStyle(Color.ink)
-                    .background(Territory.color(players[i].color).gradient, in: Plot(cut: 16))
+                    .background(Territory.color(players[i].color).gradient, in: Card(radius: 16))
                 }
             }
         }

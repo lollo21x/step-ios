@@ -83,7 +83,7 @@ struct MapScreen: View {
 
     private func mapButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.title3.bold()).foregroundStyle(Color.sand)
+            Image(systemName: icon).font(.title3.bold()).foregroundStyle(.primary)
                 .contentTransition(.symbolEffect(.replace)).frame(width: 50, height: 50).glass()
         }.accessibilityLabel(label)
     }

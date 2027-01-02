@@ -15,7 +15,7 @@ extension Activity {
 struct Liquid<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        if #available(iOS 26, *) { GlassEffectContainer(spacing: 18) { content } } else { content }
+        if #available(iOS 26, *) { GlassEffectContainer(spacing: 6) { content } } else { content }
     }
 }
 extension View {
@@ -86,7 +86,7 @@ struct RunPanel: View {
     }
 
     private var chips: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             ForEach(Activity.allCases) { a in
                 Button { activity = a } label: {
                     HStack(spacing: 6) {
@@ -94,8 +94,8 @@ struct RunPanel: View {
                         if activity == a { Text(a.rawValue).font(.subheadline.bold()).lineLimit(1).fixedSize() }
                     }
                     .frame(minWidth: 30, minHeight: 30).padding(12)
-                    .foregroundStyle(activity == a ? Color.ink : .white)
-                    .liquid(activity == a ? color : .ink.opacity(0.6), id: a.rawValue, in: glassSpace)
+                    .foregroundStyle(activity == a ? Color.ink : .primary)
+                    .liquid(activity == a ? color : .surface.opacity(0.7), id: a.rawValue, in: glassSpace)
                 }
             }
         }
@@ -124,8 +124,8 @@ struct RunPanel: View {
                 }
             }
         }
-        .padding(18).foregroundStyle(.white)
-        .liquid(.ink.opacity(0.65), id: "hud", in: glassSpace, shape: Plot(cut: 30))
+        .padding(18).foregroundStyle(.primary)
+        .liquid(.surface.opacity(0.75), id: "hud", in: glassSpace, shape: Card(radius: 30))
         .onTapGesture { compact.toggle() }
     }
 
@@ -170,12 +170,12 @@ struct RunPanel: View {
             Text(label).font(.caption2)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 10)
-        .background(.white.opacity(0.08), in: Plot(cut: 12))
+        .background(Color.primary.opacity(0.07), in: Card(radius: 12))
     }
     private func banner(_ cells: Int) -> some View {
         Label("Territorio preso: +\(Cell.area(cells)) m²", systemImage: "flag.checkered")
             .font(.run(18)).foregroundStyle(Color.ink).padding(18)
-            .background(color.gradient, in: Plot())
+            .background(color.gradient, in: Card())
             .shadow(color: color, radius: 20)
     }
 
