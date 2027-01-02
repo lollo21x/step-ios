@@ -12,7 +12,8 @@ struct RankingView: View {
             List {
                 Picker("Classifica", selection: $scope) { Text("Globale").tag(0); Text("Italia").tag(1); Text("Amici").tag(2) }.pickerStyle(.segmented)
                 if !error.isEmpty { Text(error) }
-                ForEach(Array(players.enumerated()), id: \.element.id) { i, p in
+                if players.count >= 3 { Podium(players: Array(players.prefix(3))).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
+                ForEach(Array(players.enumerated().dropFirst(players.count >= 3 ? 3 : 0)), id: \.element.id) { i, p in
                     HStack {
                         Text("\(i + 1)").monospacedDigit().frame(width: 32)
                         Avatar(player: p)
@@ -22,6 +23,7 @@ struct RankingView: View {
                     }
                 }
             }
+            .stepScreen()
             .navigationTitle("Classifica")
             .task(id: scope) { await load() }
             .refreshable { await load() }
@@ -92,6 +94,7 @@ struct SocialView: View {
                 }
                 Section("Attività recenti") { ForEach(feed, id: \.id) { Text($0.text) } }
             }
+            .stepScreen()
             .navigationTitle("Amici")
             .task { await load() }
             .refreshable { await load() }

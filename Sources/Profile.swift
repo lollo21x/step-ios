@@ -26,12 +26,7 @@ struct ProfileView: View {
         let content = List {
                 if let p = player {
                     Section {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(p.name).font(.run(30))
-                            Text("\(Cell.area(p.score)) m²").font(.run(44)).minimumScaleFactor(0.5).lineLimit(1)
-                                .foregroundStyle(Territory.color(colorIndex).gradient)
-                            Text("di territorio conquistato").foregroundStyle(.secondary)
-                        }
+                        Hero(player: p, color: Territory.color(colorIndex)).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                     }
                     NavigationLink { TerritoryView(uid: uid, color: Territory.color(colorIndex)) } label: { Label("Territorio in 3D", systemImage: "globe.europe.africa.fill") }
                     Section("Statistiche (ultime 100 corse)") {
@@ -60,6 +55,7 @@ struct ProfileView: View {
                 }
                 if isMe { Button("Esci", role: .destructive) { try? Auth.auth().signOut() } }
             }
+            .stepScreen()
             .navigationTitle(isMe ? "Profilo" : player?.name ?? "Amico")
             .task { await load() }
             .refreshable { await load() }

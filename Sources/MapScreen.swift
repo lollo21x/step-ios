@@ -41,6 +41,7 @@ struct MapScreen: View {
     }
     @MapContentBuilder private var route: some MapContent {
         ForEach(Array(tracker.cells), id: \.self) { MapPolygon(coordinates: $0.corners).foregroundStyle(mine.opacity(0.35)) }
+        ForEach(tracker.segments.indices, id: \.self) { MapPolyline(coordinates: tracker.segments[$0].map(\.coordinate)).stroke(mine.opacity(0.3), style: StrokeStyle(lineWidth: 18, lineCap: .round, lineJoin: .round)) }
         ForEach(tracker.segments.indices, id: \.self) { MapPolyline(coordinates: tracker.segments[$0].map(\.coordinate)).stroke(mine, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)) }
     }
 
@@ -66,11 +67,11 @@ struct MapScreen: View {
             }
             Store.saveStyle(uid: uid, color: colorIndex, pattern: pattern)
         }
-        .safeAreaInset(edge: .top) {
-            HStack(spacing: 22) {
-                Button { editing = true } label: { Label("Stile", systemImage: "paintpalette.fill") }
-                Button { nextView() } label: { Label(["2D", "3D", "Satellite"][mode], systemImage: "view.3d") }
-            }.font(.subheadline.bold()).padding(14).glass()
+        .overlay(alignment: .topLeading) {
+            VStack(spacing: 12) {
+                mapButton("paintpalette.fill", "Stile della mappa") { editing = true }
+                mapButton(["square.stack.3d.up", "view.3d", "globe.europe.africa.fill"][mode], "Cambia vista") { nextView() }
+            }.padding()
         }
         .safeAreaInset(edge: .bottom) { RunPanel(uid: uid, tracker: tracker, color: mine) }
         .sheet(isPresented: $editing) { editor.presentationDetents([.medium, .large]) }
@@ -78,6 +79,13 @@ struct MapScreen: View {
         .onChange(of: showFriends) { _, on in if !on { showOthers = false } }
         .onChange(of: colorIndex) { Store.saveStyle(uid: uid, color: colorIndex, pattern: pattern) }
         .onChange(of: pattern) { Store.saveStyle(uid: uid, color: colorIndex, pattern: pattern) }
+    }
+
+    private func mapButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.title3.bold()).foregroundStyle(Color.sand)
+                .contentTransition(.symbolEffect(.replace)).frame(width: 50, height: 50).glass()
+        }.accessibilityLabel(label)
     }
 
     private func nextView() {

@@ -10,7 +10,7 @@ let firebaseReady = Bundle.main.path(forResource: "GoogleService-Info", ofType: 
     init() { if firebaseReady { FirebaseApp.configure() } }
     var body: some Scene {
         WindowGroup {
-            if firebaseReady { RootView().tint(Color.step) }
+            if firebaseReady { RootView().tint(Color.step).preferredColorScheme(.dark) }
             else { ContentUnavailableView("Firebase da collegare", systemImage: "key",
                 description: Text("Aggiungi GoogleService-Info.plist in Sources e rigenera il progetto.")) }
         }
@@ -66,5 +66,6 @@ struct LoginView: View {
             Button(isNew ? "Ho già un account" : "Nuovo account") { isNew.toggle() }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
         }
+        .stepScreen()
     }
 }
