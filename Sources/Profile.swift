@@ -4,9 +4,11 @@ import FirebaseFirestore
 
 struct ProfileView: View {
     let uid: String
+    var isMe = true
     @State private var player: Player?
     @State private var runs: [(m: Double, s: Double)] = []
-    @AppStorage("territoryColor") private var colorIndex = 0
+    @AppStorage("territoryColor") private var myColor = 0
+    private var colorIndex: Int { isMe ? myColor : player?.color ?? 0 }
 
     var body: some View {
         let km = runs.reduce(0) { $0 + $1.m } / 1000
@@ -21,8 +23,7 @@ struct ProfileView: View {
             ("flag.fill", "100 celle", score, 100),
             ("trophy.fill", "1000 celle", score, 1000)
         ]
-        NavigationStack {
-            List {
+        let content = List {
                 if let p = player {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
@@ -32,6 +33,7 @@ struct ProfileView: View {
                             Text("di territorio conquistato").foregroundStyle(.secondary)
                         }
                     }
+                    NavigationLink { TerritoryView(uid: uid, color: Territory.color(colorIndex)) } label: { Label("Territorio in 3D", systemImage: "globe.europe.africa.fill") }
                     Section("Statistiche (ultime 100 corse)") {
                         LabeledContent("Corse", value: "\(runs.count)")
                         LabeledContent("Distanza", value: String(format: "%.1f km", km))
@@ -52,16 +54,16 @@ struct ProfileView: View {
                             }
                         }.padding(.vertical, 8)
                     }
-                    LabeledContent("Codice amico", value: p.code).textSelection(.enabled)
-                } else {
+                    if isMe { LabeledContent("Codice amico", value: p.code).textSelection(.enabled) }
+                } else if isMe {
                     Button("Completa il profilo") { Task { try? await Store.createProfile(uid: uid, name: "Giocatore"); await load() } }
                 }
-                Button("Esci", role: .destructive) { try? Auth.auth().signOut() }
+                if isMe { Button("Esci", role: .destructive) { try? Auth.auth().signOut() } }
             }
-            .navigationTitle("Profilo")
+            .navigationTitle(isMe ? "Profilo" : player?.name ?? "Amico")
             .task { await load() }
             .refreshable { await load() }
-        }
+        return Group { if isMe { NavigationStack { content } } else { content } }
     }
     func load() async {
         if let d = try? await Store.user(uid).getDocument(), d.exists { player = Player(d) }

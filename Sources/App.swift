@@ -43,7 +43,12 @@ struct LoginView: View {
     @State private var error = ""
     var body: some View {
         Form {
-            Section("Step") {
+            VStack(spacing: 8) {
+                Image(systemName: "figure.run.circle.fill").font(.system(size: 88)).foregroundStyle(Color.step.gradient)
+                Text("STEP").font(.run(52))
+                Text("Muoviti. Chiudi il giro. È tuo.").foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            Section {
                 if isNew { TextField("Nome giocatore", text: $name) }
                 TextField("Email", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never)
                 SecureField("Password", text: $password)

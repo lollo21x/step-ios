@@ -1,13 +1,15 @@
 import FirebaseFirestore
 
 struct Player: Identifiable {
-    let id: String, name: String, code: String, score: Int, friends: [String]
+    let id: String, name: String, code: String, score: Int, friends: [String], color: Int, pattern: String
     init(_ d: DocumentSnapshot) {
         id = d.documentID
         name = d["name"] as? String ?? "Giocatore"
         code = d["code"] as? String ?? ""
         score = d["score"] as? Int ?? 0
         friends = d["friends"] as? [String] ?? []
+        color = d["color"] as? Int ?? 0
+        pattern = d["pattern"] as? String ?? ""
     }
 }
 
@@ -54,10 +56,24 @@ enum Store {
         try await db.collection("events").addDocument(data: ["uid": uid, "name": name, "cells": cells, "date": FieldValue.serverTimestamp()])
     }
 
-    static func addFriend(code: String, uid: String) async throws -> Bool {
+    static func saveStyle(uid: String, color: Int, pattern: String) {
+        user(uid).updateData(["color": color, "pattern": pattern])
+    }
+    static func request(code: String, uid: String) async throws -> String {
         let found = try await db.collection("users").whereField("code", isEqualTo: code).limit(to: 1).getDocuments()
-        guard let friend = found.documents.first, friend.documentID != uid else { return false }
-        try await user(uid).updateData(["friends": FieldValue.arrayUnion([friend.documentID])])
-        return true
+        guard let other = found.documents.first, other.documentID != uid else { return "Codice non trovato." }
+        let me = Player(try await user(uid).getDocument())
+        if me.friends.contains(other.documentID) { return "Siete già amici." }
+        try await db.collection("requests").document("\(uid)_\(other.documentID)").setData(["from": uid, "to": other.documentID, "name": me.name])
+        return "Richiesta inviata."
+    }
+    static func answer(from: String, uid: String, accept: Bool) async throws {
+        let batch = db.batch()
+        if accept {
+            batch.updateData(["friends": FieldValue.arrayUnion([from])], forDocument: user(uid))
+            batch.updateData(["friends": FieldValue.arrayUnion([uid])], forDocument: user(from))
+        }
+        batch.deleteDocument(db.collection("requests").document("\(from)_\(uid)"))
+        try await batch.commit()
     }
 }

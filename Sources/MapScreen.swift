@@ -6,99 +6,86 @@ struct MapScreen: View {
     let uid: String
     @ObservedObject var tracker: Tracker
     @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var region: MKCoordinateRegion?
     @State private var owned: [Cell: String] = [:]
-    @State private var friends: Set<String> = []
+    @State private var friends: [String: Player] = [:]
     @State private var listener: ListenerRegistration?
-    @State private var message = "Chiudi un anello per conquistare l'area."
-    @State private var saving = false
-    @State private var zoomedOut = false
+    @State private var me: ListenerRegistration?
     @State private var editing = false
+    @State private var mode = 0
     @AppStorage("territoryColor") private var colorIndex = 0
+    @AppStorage("territoryPattern") private var pattern = ""
     @AppStorage("territoryOpacity") private var opacity = 0.55
-    @AppStorage("territoryBorder") private var border = true
+    @AppStorage("showFriends") private var showFriends = true
     @AppStorage("territoryOthers") private var showOthers = true
 
     private var mine: Color { Territory.color(colorIndex) }
-
-    // Solo i lati esterni del mio territorio
-    private var edges: [[CLLocationCoordinate2D]] {
-        var result: [[CLLocationCoordinate2D]] = []
-        for (c, owner) in owned where owner == uid {
-            let p = c.corners
-            let near = [Cell(y: c.y - 1, x: c.x), Cell(y: c.y, x: c.x + 1), Cell(y: c.y + 1, x: c.x), Cell(y: c.y, x: c.x - 1)]
-            for i in 0..<4 where owned[near[i]] != uid { result.append([p[i], p[(i + 1) % 4]]) }
-        }
-        return result
+    private var visible: [Cell] {
+        owned.keys.filter { let o = owned[$0]!; return o == uid || (friends[o] != nil ? showFriends : showOthers) }
     }
-    private func style(_ owner: String?) -> Color {
-        if owner == uid { return mine.opacity(opacity) }
-        if let owner, friends.contains(owner) { return Color.cyan.opacity(0.4) }
-        return Color.gray.opacity(0.4)
+    private func color(_ o: String) -> Color {
+        o == uid ? mine : friends[o].map { Territory.color($0.color) } ?? .gray
+    }
+    private func icon(_ o: String) -> String { o == uid ? pattern : friends[o]?.pattern ?? "" }
+
+    @MapContentBuilder private var territories: some MapContent {
+        ForEach(visible, id: \.self) { c in
+            MapPolygon(coordinates: c.corners).foregroundStyle(color(owned[c]!).opacity(opacity))
+        }
+        // Motivo a icone: una cella sì e una no, al massimo 150
+        ForEach(Array(visible.filter { ($0.x + $0.y) % 2 == 0 && !icon(owned[$0]!).isEmpty }.prefix(150)), id: \.self) { c in
+            Annotation("", coordinate: CLLocationCoordinate2D(latitude: (Double(c.y) + 0.5) * Cell.dLat, longitude: (Double(c.x) + 0.5) * Cell.dLng)) {
+                Image(systemName: icon(owned[c]!)).font(.caption2).foregroundStyle(.white)
+            }.annotationTitles(.hidden)
+        }
+    }
+    @MapContentBuilder private var route: some MapContent {
+        ForEach(Array(tracker.cells), id: \.self) { MapPolygon(coordinates: $0.corners).foregroundStyle(mine.opacity(0.35)) }
+        ForEach(tracker.segments.indices, id: \.self) { MapPolyline(coordinates: tracker.segments[$0].map(\.coordinate)).stroke(mine, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)) }
     }
 
     var body: some View {
         Map(position: $camera) {
             UserAnnotation()
-            ForEach(owned.keys.filter { showOthers || owned[$0] == uid }, id: \.self) { c in
-                MapPolygon(coordinates: c.corners).foregroundStyle(style(owned[c]))
-            }
-            if border {
-                let lines = edges
-                ForEach(lines.indices, id: \.self) { MapPolyline(coordinates: lines[$0]).stroke(mine, lineWidth: 3) }
-            }
-            if tracker.path.count > 1 { MapPolyline(coordinates: tracker.path).stroke(mine, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)) }
+            territories
+            route
         }
-        .mapControls { MapUserLocationButton() }
-        .onMapCameraChange(frequency: .onEnd) { load($0.region) }
+        .mapStyle(mode == 2 ? .hybrid(elevation: .realistic) : .standard(elevation: .realistic))
+        .mapControls { MapUserLocationButton(); MapCompass() }
+        .onMapCameraChange(frequency: .onEnd) { region = $0.region; load($0.region) }
         .task {
-            if let d = try? await Store.user(uid).getDocument() { friends = Set(Player(d).friends) }
+            me?.remove()
+            me = Store.user(uid).addSnapshotListener { d, _ in
+                guard let d else { return }
+                let ids = Player(d).friends
+                Task {
+                    var next: [String: Player] = [:]
+                    for id in ids { if let f = try? await Store.user(id).getDocument() { next[id] = Player(f) } }
+                    friends = next
+                }
+            }
+            Store.saveStyle(uid: uid, color: colorIndex, pattern: pattern)
         }
-        .safeAreaInset(edge: .top) { legend }
-        .safeAreaInset(edge: .bottom) { panel }
-        .sheet(isPresented: $editing) { editor.presentationDetents([.medium]) }
+        .safeAreaInset(edge: .top) {
+            HStack(spacing: 22) {
+                Button { editing = true } label: { Label("Stile", systemImage: "paintpalette.fill") }
+                Button { nextView() } label: { Label(["2D", "3D", "Satellite"][mode], systemImage: "view.3d") }
+            }.font(.subheadline.bold()).padding(14).glass()
+        }
+        .safeAreaInset(edge: .bottom) { RunPanel(uid: uid, tracker: tracker, color: mine) }
+        .sheet(isPresented: $editing) { editor.presentationDetents([.medium, .large]) }
+        .onChange(of: showOthers) { _, on in if on { showFriends = true } }
+        .onChange(of: showFriends) { _, on in if !on { showOthers = false } }
+        .onChange(of: colorIndex) { Store.saveStyle(uid: uid, color: colorIndex, pattern: pattern) }
+        .onChange(of: pattern) { Store.saveStyle(uid: uid, color: colorIndex, pattern: pattern) }
     }
 
-    private var legend: some View {
-        let me = owned.values.filter { $0 == uid }.count
-        let pals = owned.values.filter { friends.contains($0) }.count
-        return HStack(spacing: 14) {
-            if zoomedOut { Text("Ingrandisci per vedere i territori") }
-            else {
-                item(mine, "Tu", me)
-                item(.cyan, "Amici", pals)
-                item(.gray, "Altri", owned.count - me - pals)
-            }
-            Button { editing = true } label: { Image(systemName: "paintpalette.fill").font(.title3) }
+    private func nextView() {
+        mode = (mode + 1) % 3
+        guard let center = region?.center else { return }
+        withAnimation(.easeInOut(duration: 1)) {
+            camera = .camera(MapCamera(centerCoordinate: center, distance: 900, pitch: mode == 0 ? 0 : 60))
         }
-        .font(.footnote.weight(.semibold)).padding(14).glass().padding(.horizontal)
-    }
-    // Quota delle celle occupate nella zona visibile
-    private func item(_ color: Color, _ name: String, _ n: Int) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 12, height: 12)
-            Text("\(name) \(owned.isEmpty ? 0 : n * 100 / owned.count)%")
-        }
-    }
-
-    private var panel: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(Int(tracker.distance))").font(.run(58)).contentTransition(.numericText())
-                Text("m").font(.run(22))
-            }
-            Text(tracker.denied ? "Consenti la posizione nelle Impostazioni." : message)
-                .font(.footnote).multilineTextAlignment(.center)
-            Button { toggle() } label: {
-                Text(saving ? "SALVO…" : tracker.recording ? "STOP" : "CORRI").font(.run(28))
-                    .frame(maxWidth: .infinity).padding(.vertical, 20)
-                    .foregroundStyle(.white)
-                    .background((tracker.recording ? Color.red : mine).gradient, in: Capsule())
-                    .shadow(color: mine.opacity(0.5), radius: 14, y: 6)
-            }
-            .disabled(saving || tracker.denied)
-        }
-        .padding(20).glass().padding()
-        .sensoryFeedback(.impact(weight: .heavy), trigger: tracker.recording)
     }
 
     private var editor: some View {
@@ -106,25 +93,27 @@ struct MapScreen: View {
             Section("Il tuo colore") {
                 HStack {
                     ForEach(Territory.colors.indices, id: \.self) { i in
-                        Circle().fill(Territory.colors[i]).frame(width: 40, height: 40)
+                        Circle().fill(Territory.colors[i].gradient).frame(width: 40, height: 40)
                             .overlay { if i == colorIndex { Image(systemName: "checkmark").bold().foregroundStyle(.white) } }
-                            .frame(maxWidth: .infinity)
-                            .onTapGesture { colorIndex = i }
+                            .frame(maxWidth: .infinity).onTapGesture { colorIndex = i }
                     }
                 }
             }
-            Section("Aspetto") {
-                Slider(value: $opacity, in: 0.2...0.85) { Text("Intensità") }
-                Toggle("Bordo del mio territorio", isOn: $border)
-                Toggle("Mostra amici e altri", isOn: $showOthers)
+            Picker("Motivo", selection: $pattern) {
+                Text("Tinta unita").tag("")
+                ForEach(["star.fill", "heart.fill", "flame.fill", "bolt.fill", "leaf.fill", "pawprint.fill", "crown.fill"], id: \.self) { Image(systemName: $0).tag($0) }
+            }.pickerStyle(.navigationLink)
+            Section("Mappa") {
+                Slider(value: $opacity, in: 0.2...0.85)
+                Toggle("Mostra amici", isOn: $showFriends)
+                Toggle("Mostra anche gli altri", isOn: $showOthers)
             }
-        }
+        }.wrappedInStack()
     }
 
     func load(_ r: MKCoordinateRegion) {
         listener?.remove()
-        zoomedOut = r.span.latitudeDelta >= 0.02
-        guard !zoomedOut else { owned = [:]; return }
+        guard r.span.latitudeDelta < 0.02 else { owned = [:]; return }
         let low = Int((r.center.latitude - r.span.latitudeDelta / 2) / Cell.dLat) - 1
         let high = Int((r.center.latitude + r.span.latitudeDelta / 2) / Cell.dLat) + 1
         let minX = Int((r.center.longitude - r.span.longitudeDelta / 2) / Cell.dLng) - 1
@@ -132,8 +121,7 @@ struct MapScreen: View {
         listener = Store.db.collection("cells")
             .whereField("y", isGreaterThanOrEqualTo: low).whereField("y", isLessThanOrEqualTo: high)
             .limit(to: 2000)
-            .addSnapshotListener { snap, error in
-                if let error { message = error.localizedDescription; return }
+            .addSnapshotListener { snap, _ in
                 var next: [Cell: String] = [:]
                 for d in snap?.documents ?? [] {
                     if let y = d["y"] as? Int, let x = d["x"] as? Int, (minX...maxX).contains(x) { next[Cell(y: y, x: x)] = d["owner"] as? String }
@@ -141,23 +129,38 @@ struct MapScreen: View {
                 owned = next
             }
     }
+}
 
-    func toggle() {
-        if !tracker.recording { tracker.start(); message = "Registrazione attiva."; return }
-        tracker.stop()
-        let result = tracker.result()
-        if let error = result.error { message = error; return }
-        saving = true
-        message = "Salvataggio in corso..."
-        let distance = tracker.distance, seconds = Date().timeIntervalSince(tracker.started)
-        Task {
-            do {
-                let n = try await Store.conquer(result.cells, uid: uid)
-                Store.saveRun(uid: uid, distance: distance, seconds: seconds, cells: n)
-                if n > 0 { try await Store.publish(uid: uid, cells: n) }
-                message = "Conquistate \(n) celle (circa \(Cell.area(n)) m²)."
-            } catch { message = "Salvataggio non riuscito: \(error.localizedDescription)" }
-            saving = false
+extension View { func wrappedInStack() -> some View { NavigationStack { self } } }
+
+// Tutto il mio territorio in 3D, con rotazione
+struct TerritoryView: View {
+    let uid: String
+    let color: Color
+    @State private var cells: [Cell] = []
+    @State private var heading = 0.0
+    @State private var camera: MapCameraPosition = .automatic
+    var body: some View {
+        Map(position: $camera) {
+            ForEach(cells, id: \.self) { MapPolygon(coordinates: $0.corners).foregroundStyle(color.opacity(0.7)) }
         }
+        .mapStyle(.hybrid(elevation: .realistic))
+        .safeAreaInset(edge: .bottom) { Slider(value: $heading, in: 0...360).padding(20).glass().padding() }
+        .overlay { if cells.isEmpty { Text("Nessun territorio ancora").padding().glass() } }
+        .onChange(of: heading) { look() }
+        .task {
+            let snap = try? await Store.db.collection("cells").whereField("owner", isEqualTo: uid).limit(to: 1500).getDocuments()
+            cells = snap?.documents.compactMap { d in
+                guard let y = d["y"] as? Int, let x = d["x"] as? Int else { return nil }
+                return Cell(y: y, x: x)
+            } ?? []
+            look()
+        }
+    }
+    // Centra sulla cella mediana, così zone lontane non svuotano la vista
+    private func look() {
+        guard !cells.isEmpty else { return }
+        let c = cells.sorted { ($0.y, $0.x) < ($1.y, $1.x) }[cells.count / 2]
+        camera = .camera(MapCamera(centerCoordinate: c.corners[0], distance: 1200, heading: heading, pitch: 60))
     }
 }
