@@ -11,7 +11,21 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score'])
         && request.resource.data.score < resource.data.score
         && request.resource.data.score >= 0);
-      match /runs/{run} { allow read, create: if mine(id); }
+      // Chi accetta una richiesta aggiunge solo se stesso agli amici del mittente
+      allow update: if signed()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['friends'])
+        && request.resource.data.friends.toSet().difference(resource.data.friends.toSet()).hasOnly([request.auth.uid])
+        && request.resource.data.friends.hasAll(resource.data.friends)
+        && exists(/databases/$(db)/documents/requests/$(id + '_' + request.auth.uid));
+      match /runs/{run} {
+        allow create: if mine(id);
+        allow read: if mine(id) || (signed() && request.auth.uid in get(/databases/$(db)/documents/users/$(id)).data.friends);
+      }
+    }
+    match /requests/{req} {
+      allow create, update: if signed() && request.resource.data.from == request.auth.uid
+        && req == request.resource.data.from + '_' + request.resource.data.to;
+      allow read, delete: if signed() && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
     }
     match /cells/{cell} {
       allow read: if signed();
